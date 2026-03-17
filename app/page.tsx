@@ -159,6 +159,7 @@ export default function MeetFlow() {
   const [newName, setNewName] = useState("");
   const [open, setOpen] = useState(false);
   const [viewId, setViewId] = useState("xiao-liang");
+  const [requiredMembers, setRequiredMembers] = useState<string[]>([]);
 
   const me = members.find((m) => m.id === "me")!;
   const others = members.filter((m) => m.id !== "me");
@@ -169,6 +170,45 @@ export default function MeetFlow() {
       members.every((m) => m.availability.includes(slot(d, h)))
     ).map((h) => slot(d, h))
   );
+
+  // 計算最佳時段的邏輯
+  type SlotScore = {
+    slot: TimeSlot;
+    score: number;
+    availableMembers: Member[];
+    missingRequired: Member[];
+  };
+
+  let bestSlotScore: SlotScore | null = null;
+  let maxScore = -1;
+
+  for (let d = 0; d < DAYS.length; d++) {
+    for (const h of HOURS) {
+      const s = slot(d, h);
+      let score = 0;
+      const availableMembers: Member[] = [];
+      const missingRequired: Member[] = [];
+
+      for (const m of members) {
+        const isRequired = requiredMembers.includes(m.id);
+        const isAvailable = m.availability.includes(s);
+
+        if (isAvailable) {
+          score += isRequired ? 10000 : 1;
+          availableMembers.push(m);
+        } else {
+          if (isRequired) {
+            missingRequired.push(m);
+          }
+        }
+      }
+
+      if (score > maxScore) {
+        maxScore = score;
+        bestSlotScore = { slot: s, score, availableMembers, missingRequired };
+      }
+    }
+  }
 
   function toggleMySlot(day: number, hour: number) {
     const s = slot(day, hour);
@@ -199,6 +239,14 @@ export default function MeetFlow() {
     setMembers((prev) => [...prev, newMember]);
     setNewName("");
     setOpen(false);
+  }
+
+  function toggleRequiredMember(memberId: string) {
+    setRequiredMembers((prev) =>
+      prev.includes(memberId)
+        ? prev.filter((id) => id !== memberId)
+        : [...prev, memberId]
+    );
   }
 
   return (
@@ -387,11 +435,68 @@ export default function MeetFlow() {
           {/* ── Tab 4: Common Availability ── */}
           <TabsContent value="common">
             <div className="mb-5">
-              <h2 className="text-base font-semibold">共同空閒時間</h2>
+              <h2 className="text-base font-semibold">共同空閒時間與最佳時段</h2>
               <p className="text-sm text-muted-foreground mt-0.5">
-                所有 {members.length} 位成員都空閒的時段
+                設定必須出席的成員，系統將為您推薦最佳時段
               </p>
             </div>
+
+            <div className="mb-6">
+              <h3 className="text-sm font-medium mb-3">必須出席的成員（可複選）：</h3>
+              <div className="flex flex-wrap gap-2">
+                {members.map((m) => {
+                  const isReq = requiredMembers.includes(m.id);
+                  return (
+                    <Button
+                      key={m.id}
+                      variant={isReq ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => toggleRequiredMember(m.id)}
+                      className="rounded-full"
+                    >
+                      <Avatar className="w-5 h-5 mr-1.5 -ml-1">
+                        <AvatarFallback
+                          className={`${m.color} text-white text-[10px]`}
+                        >
+                          {m.name[0]}
+                        </AvatarFallback>
+                      </Avatar>
+                      {m.name}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {bestSlotScore && bestSlotScore.score > 0 && (
+              <Card className="mb-6 border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30">
+                <CardHeader className="pb-2">
+                  <CardTitle className="flex items-center gap-2 text-lg text-emerald-800 dark:text-emerald-300">
+                    <CalendarCheck className="w-5 h-5" />
+                    最佳會議時間
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="mb-2 text-2xl font-bold text-emerald-900 dark:text-emerald-100">
+                    {(() => {
+                      const [d, h] = bestSlotScore.slot.split("-").map(Number);
+                      return `${DAYS[d]} ${h}:00–${h + 1}:00`;
+                    })()}
+                  </div>
+                  <div className="text-sm text-emerald-700 dark:text-emerald-400">
+                    能出席的人數：{bestSlotScore.availableMembers.length} / {members.length} 人
+                    {bestSlotScore.missingRequired.length > 0 && (
+                      <span className="ml-2 font-medium text-red-600 dark:text-red-400">
+                        (注意：缺少必須出席者 {bestSlotScore.missingRequired.map(m => m.name).join("、")})
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 text-xs text-emerald-600/80 dark:text-emerald-500/80">
+                    可出席：{bestSlotScore.availableMembers.map((m) => m.name).join('、')}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             <Card>
               <CardContent className="pt-6">
